@@ -172,6 +172,9 @@ const INCOME_CATS=["Salary","Freelance / Side Income","Business Income","Interes
 const SEED=[["BCA","IDR","Asset",0],["SeaBank","IDR","Asset",0],["Jago Main","IDR","Asset",0],["Jago Glo Jason","IDR","Savings",0],["Jago Gwen","IDR","Exclude from net worth",0],["Jago Kantong Bayar","IDR","Asset",0],["Jago Japan","IDR","Savings",0],["Jenius Main","IDR","Asset",3842],["Jenius Japan","JPY","Asset",350.05],["Jenius SGD","SGD","Asset",2.82],["Jenius Thai","THB","Asset",116.53],["Jenius USD","USD","Asset",3.43],["UOB Bank","IDR","Asset",0],["UOB Credit Card","IDR","Liability",0],["GoPay","IDR","Asset",0],["OVO","IDR","Asset",0],["DANA","IDR","Bridge",0],["FLIP","IDR","Bridge",0],["Bibit","IDR","Investment",44254983],["Ajaib","IDR","Investment",11628845],["SeaBank Deposito","IDR","Savings",0],["Cash","IDR","Asset",0]];
 let s={startDate:"2026-10-05",accounts:SEED.map((a,i)=>({id:"a"+i,name:a[0],currency:a[1],kind:a[2],opening:a[3]})),transactions:[]};const KEY="mymoney_local_v1";
 try{let old=JSON.parse(localStorage.getItem(KEY));if(old?.accounts&&old?.transactions)s=old}catch(e){}
+// Add the HKD pocket account to existing installations without overwriting user account settings.
+if(!s.accounts.some(a=>String(a.name||"").trim().toLowerCase()==="bca pocket hkd")){s.accounts.push({id:"a_bca_pocket_hkd",name:"BCA Pocket HKD",currency:"HKD",kind:"Asset",opening:0});}
+if(!Array.isArray(s.reviewedDuplicateKeys))s.reviewedDuplicateKeys=[];
 const $=id=>document.getElementById(id), esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function save(){localStorage.setItem(KEY,JSON.stringify(s));render();if(cloudSession&&!cloudBusy) syncToCloud().catch(e=>setCloudMsg("Local save succeeded, but cloud sync failed: "+e.message));}
 function setCloudMsg(t){$("cloudMsg").textContent=t}
@@ -267,7 +270,7 @@ function syncType(){
  else if(t==="Credit Card Payment" && !toAccounts.length) $("msg").textContent="No Liability account found. In Accounts, set your credit card account type to Liability and save.";
  else $("msg").textContent="";
 }
-function renderAccounts(){$("startDate").value=s.startDate;$("accountEditor").innerHTML=s.accounts.map(a=>`<div class="account" data-id="${esc(a.id)}"><input class="name" aria-label="Account name" value="${esc(a.name)}"><select class="cur" aria-label="Currency">${["IDR","JPY","SGD","THB","USD","PHP","EUR","AUD"].map(c=>`<option ${a.currency===c?"selected":""}>${c}</option>`).join("")}</select><input class="opening" aria-label="Opening balance" type="number" step="any" value="${+a.opening||0}"><select class="kind" aria-label="Account type">${["Asset","Savings","Investment","Liability","Bridge","Exclude from net worth"].map(k=>`<option ${a.kind===k?"selected":""}>${k}</option>`).join("")}</select><div class="extra muted">Estimated balance: ${fmt(bal(a),a.currency)}</div></div>`).join("")}
+function renderAccounts(){$("startDate").value=s.startDate;$("accountEditor").innerHTML=s.accounts.map(a=>`<div class="account" data-id="${esc(a.id)}"><input class="name" aria-label="Account name" value="${esc(a.name)}"><select class="cur" aria-label="Currency">${["IDR","JPY","SGD","THB","USD","PHP","EUR","AUD","HKD"].map(c=>`<option ${a.currency===c?"selected":""}>${c}</option>`).join("")}</select><input class="opening" aria-label="Opening balance" type="number" step="any" value="${+a.opening||0}"><select class="kind" aria-label="Account type">${["Asset","Savings","Investment","Liability","Bridge","Exclude from net worth"].map(k=>`<option ${a.kind===k?"selected":""}>${k}</option>`).join("")}</select><div class="extra muted">Estimated balance: ${fmt(bal(a),a.currency)}</div></div>`).join("")}
 function renderReconciliation(){
  $("reconcileEditor").innerHTML=s.accounts.map(a=>{
   const appBal=bal(a), actual=a.actualBalance;
@@ -303,17 +306,25 @@ function renderHistoryYearOptions(){
 function duplicateKey(t){
  const amount=Number(t.amount||0).toFixed(2);
  const received=t.type==="Currency Conversion"?Number(t.received??t.amount??0).toFixed(2):"";
- return [t.date||"",t.type||"",t.from||"",t.to||"",amount,received].join("|");
+ const description=String(t.description||"").trim().toLowerCase().replace(/\s+/g," ");
+ return [t.date||"",t.type||"",t.from||"",t.to||"",amount,received,description].join("|");
 }
 function findPossibleDuplicateGroups(){
  const groups=new Map();
  s.transactions.forEach(t=>{const key=duplicateKey(t);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(t)});
- return [...groups.values()].filter(group=>group.length>1).sort((a,b)=>(b[0].date||"").localeCompare(a[0].date||""));
+ return [...groups.entries()].filter(([key,group])=>group.length>1&&!s.reviewedDuplicateKeys.includes(key)).map(([,group])=>group).sort((a,b)=>(b[0].date||"").localeCompare(a[0].date||""));
 }
 function renderDuplicateCheck(){
  const groups=findPossibleDuplicateGroups();
- $("duplicateNotice").textContent=groups.length?`${groups.length} group(s) of possible duplicates found. Please review them; matching details do not always mean an entry is incorrect.`:"No possible duplicate transactions found.";
- $("duplicateList").innerHTML=groups.length?`<div class="tablewrap"><table><thead><tr><th>Date</th><th>Type</th><th>Description</th><th>Account(s)</th><th>Amount</th></tr></thead><tbody>${groups.slice(0,20).flatMap(group=>group.map(t=>`<tr><td>${esc(t.date)}</td><td>${esc(t.type)}</td><td>${esc(t.description||"—")}</td><td>${esc(account(t.from)?.name||account(t.to)?.name||"—")}${t.from&&t.to?` → ${esc(account(t.to)?.name||"—")}`:""}</td><td>${fmt(t.amount,account(t.from)?.currency||account(t.to)?.currency||"IDR")}</td></tr>`)).join("")}</tbody></table></div>${groups.length>20?`<p class="muted">Showing the first 20 groups. There are ${groups.length} groups in total.</p>`:""}`:"";
+ $("duplicateNotice").textContent=groups.length?`${groups.length} group(s) of possible duplicates found. Different descriptions are treated as different transactions. Review a group to hide it if the entries are intentional.`:"No possible duplicate transactions found.";
+ $("duplicateList").innerHTML=groups.length?groups.slice(0,20).map((group,i)=>`<div class="section" style="margin:10px 0;padding:12px"><div class="tablewrap"><table><thead><tr><th>Date</th><th>Type</th><th>Description</th><th>Account(s)</th><th>Amount</th></tr></thead><tbody>${group.map(t=>`<tr><td>${esc(t.date)}</td><td>${esc(t.type)}</td><td>${esc(t.description||"—")}</td><td>${esc(account(t.from)?.name||account(t.to)?.name||"—")}${t.from&&t.to?` → ${esc(account(t.to)?.name||"—")}`:""}</td><td>${fmt(t.amount,account(t.from)?.currency||account(t.to)?.currency||"IDR")}</td></tr>`).join("")}</tbody></table></div><div class="actions" style="margin-top:9px"><button type="button" class="secondary" data-review-duplicate="${i}">Reviewed – not a duplicate</button></div></div>`).join("")+(groups.length>20?`<p class="muted">Showing the first 20 groups. There are ${groups.length} groups in total.</p>`:""):"";
+ document.querySelectorAll("[data-review-duplicate]").forEach(b=>b.onclick=()=>{
+  const group=groups[Number(b.dataset.reviewDuplicate)];if(!group)return;
+  const key=duplicateKey(group[0]);
+  if(!s.reviewedDuplicateKeys.includes(key))s.reviewedDuplicateKeys.push(key);
+  localStorage.setItem(KEY,JSON.stringify(s));
+  renderHistory();
+ });
 }
 function renderHistory(){
  renderHistoryYearOptions();
@@ -478,7 +489,7 @@ $("form").onsubmit=e=>{
  if(type==="Currency Conversion"&&(!Number.isFinite(received)||received<=0))return alert("Enter an amount received greater than zero in the destination currency.");
  const updated={id:editingTransactionId||"t"+Date.now(),date:$ ("date").value,type,from,to,amount,received,category:["Expense","Income","Credit Card Purchase"].includes(type)?$("category").value:"",description:$("description").value.trim()};
  const possibleDuplicate=s.transactions.find(t=>t.id!==editingTransactionId&&duplicateKey(t)===duplicateKey(updated));
- if(possibleDuplicate&&!confirm("This looks similar to an existing transaction (same date, type, account(s), and amount). It may be a legitimate separate transaction. Save it anyway?"))return;
+ if(possibleDuplicate&&!confirm("This looks similar to an existing transaction (same date, type, description, account(s), and amount). It may still be a legitimate separate transaction. Save it anyway?"))return;
  if(editingTransactionId){
   const index=s.transactions.findIndex(t=>t.id===editingTransactionId);
   if(index<0){alert("This transaction could not be found. Please refresh and try again.");return;}
