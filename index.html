@@ -361,10 +361,10 @@ function syncType(){
  const hasCategory=["Expense","Income","Credit Card Purchase"].includes(t);
  $("catWrap").classList.toggle("hidden",!hasCategory);
  $("categoryLabel").textContent=t==="Income"?"Income category":t==="Credit Card Purchase"?"Purchase category":"Expense category";
- const categoryOptions=t==="Income"?INCOME_CATS:EXPENSE_CATS;
+ // Always use the managed category lists so Quick Add and Edit share the same options.
  const oldCategory=$("category").value;
- $("category").innerHTML=categoryOptions.map(c=>`<option>${c}</option>`).join("");
- if(categoryOptions.includes(oldCategory)) $("category").value=oldCategory;
+ renderCategorySelect();
+ if([...$("category").options].some(o=>o.value===oldCategory)) $("category").value=oldCategory;
  $("receivedWrap").classList.toggle("hidden",t!=="Currency Conversion");
  $("amountLabel").textContent=t==="Currency Conversion"?"Amount sent":t==="Credit Card Payment"?"Payment amount":t==="Credit Card Purchase"?"Purchase amount":"Amount";
  $("currency").value=(needsFrom?account($("from").value):account($("to").value))?.currency||"IDR";
